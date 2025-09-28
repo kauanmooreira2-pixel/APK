@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Motorista App - Controle</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0b74de"/>
+  <style>
+    body{font-family:Arial,Helvetica,sans-serif;margin:0;padding:0;background:#f5f7fb;color:#111}
+    header{background:#0b74de;color:white;padding:12px 16px}
+    main{padding:12px;max-width:980px;margin:0 auto}
+    .card{background:white;border-radius:10px;padding:12px;margin-bottom:12px;box-shadow:0 2px 6px rgba(0,0,0,0.08)}
+    label{display:block;margin-top:8px;font-size:14px}
+    input[type="text"],input[type="number"],input[type="date"]{width:100%;padding:8px;border-radius:6px;border:1px solid #ddd;box-sizing:border-box}
+    button{background:#0b74de;color:white;padding:10px 12px;border:none;border-radius:8px;cursor:pointer;margin-top:10px}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:8px;border-bottom:1px solid #eee;text-align:left;font-size:13px}
+    .row{display:flex;gap:8px}
+    .col{flex:1}
+    .small{font-size:12px;color:#666}
+    .controls{display:flex;gap:8px;flex-wrap:wrap}
+    .danger{background:#c0392b}
+    .muted{color:#666;font-size:13px}
+    footer{padding:12px;text-align:center;color:#666;font-size:13px}
+  </style>
+</head>
+<body>
+  <header><h1 style="margin:0;font-size:18px">Motorista App — Controle Diário</h1></header>
+  <main>
+    <div class="card">
+      <h3>Novo Registro</h3>
+      <div class="row">
+        <div class="col">
+          <label>Data</label>
+          <input id="inpDate" type="date" />
+        </div>
+        <div class="col">
+          <label>KM Rodados</label>
+          <input id="inpKm" type="number" min="0" step="0.1" />
+        </div>
+      </div>
+      <div class="row">
+        <div class="col">
+          <label>Horas Online</label>
+          <input id="inpHours" type="number" min="0" step="0.1" />
+        </div>
+        <div class="col">
+          <label>Ganhos Brutos (R$)</label>
+          <input id="inpGain" type="number" min="0" step="0.01" />
+        </div>
+      </div>
+      <div class="row">
+        <div class="col">
+          <label>Combustível (R$)</label>
+          <input id="inpFuel" type="number" min="0" step="0.01" />
+        </div>
+        <div class="col">
+          <label>Alimentação (R$)</label>
+          <input id="inpFood" type="number" min="0" step="0.01" />
+        </div>
+      </div>
+      <div class="row">
+        <div class="col">
+          <label>Aluguel/Prestação Carro (R$)</label>
+          <input id="inpRent" type="number" min="0" step="0.01" />
+        </div>
+        <div class="col">
+          <label>Manutenção/Desgaste (R$)</label>
+          <input id="inpMaint" type="number" min="0" step="0.01" />
+        </div>
+      </div>
+      <div class="controls">
+        <button id="btnAdd">Adicionar Registro</button>
+        <button id="btnExport">Exportar CSV</button>
+        <button id="btnImport">Importar CSV</button>
+        <button id="btnClear" class="danger">Limpar Tudo</button>
+        <input id="fileInput" type="file" accept=".csv" style="display:none" />
+      </div>
+      <p class="small">Você pode importar/exportar CSV para sincronizar com Google Sheets manualmente.</p>
+    </div>
+
+    <div class="card">
+      <h3>Registros</h3>
+      <table id="tbl">
+        <thead><tr><th>Data</th><th>KM</th><th>Horas</th><th>Ganhos</th><th>Despesa</th><th>Lucro</th><th>Custo/km</th><th>Lucro/h</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h3>Resumo</h3>
+      <div id="summary"></div>
+    </div>
+  </main>
+  <footer>Feito pra uso pessoal • Exporta/Importa CSV • Use com internet para sincronizar manualmente</footer>
+
+<script>
+const STORAGE_KEY = "motorista_records_v1";
+
+function getRecords(){ 
+  const raw = localStorage.getItem(STORAGE_KEY);
+  return raw ? JSON.parse(raw) : [];
+}
+function saveRecords(arr){ localStorage.setItem(STORAGE_KEY, JSON.stringify(arr)); render(); }
+
+function calc(record){
+  const ganhos = Number(record.ganhos) || 0;
+  const combust = Number(record.combustivel) || 0;
+  const alim = Number(record.alimentacao) || 0;
+  const aluguel = Number(record.aluguel) || 0;
+  const maint = Number(record.manutencao) || 0;
+  const km = Number(record.km) || 0;
+  const horas = Number(record.horas) || 0;
+  const despesas = combust + alim + aluguel + maint;
+  const lucro = ganhos - despesas;
+  const custo_km = km>0 ? ((combust + aluguel + maint)/km) : 0;
+  const lucro_h = horas>0 ? (lucro/horas) : 0;
+  return { despesas, lucro, custo_km, lucro_h };
+}
+
+function render(){
+  const tbody = document.querySelector("#tbl tbody");
+  tbody.innerHTML = "";
+  const rows = getRecords();
+  rows.sort((a,b)=> (a.date||"").localeCompare(b.date||""));
+  for(let i=0;i<rows.length;i++){
+    const r = rows[i];
+    const c = calc(r);
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${r.date||""}</td>
+      <td>${r.km||0}</td>
+      <td>${r.horas||0}</td>
+      <td>R$ ${Number(r.ganhos||0).toFixed(2)}</td>
+      <td>R$ ${Number(c.despesas||0).toFixed(2)}</td>
+      <td>R$ ${Number(c.lucro||0).toFixed(2)}</td>
+      <td>R$ ${Number(c.custo_km||0).toFixed(2)}</td>
+      <td>R$ ${Number(c.lucro_h||0).toFixed(2)}</td>
+      <td><button data-i="${i}" class="del">X</button></td>`;
+    tbody.appendChild(tr);
+  }
+  renderSummary();
+  attachDelete();
+}
+
+function renderSummary(){
+  const rows = getRecords();
+  const totalGanhos = rows.reduce((s,r)=> s + (Number(r.ganhos)||0),0);
+  const totalDesp = rows.reduce((s,r)=> s + (Number(r.combustivel)||0) + (Number(r.alimentacao)||0) + (Number(r.aluguel)||0) + (Number(r.manutencao)||0),0);
+  const lucro = totalGanhos - totalDesp;
+  const totalKm = rows.reduce((s,r)=> s + (Number(r.km)||0),0);
+  const custoKm = totalKm>0 ? rows.reduce((s,r)=> s + (Number(r.combustivel)||0) + (Number(r.aluguel)||0) + (Number(r.manutencao)||0),0) / totalKm : 0;
+  const totalHoras = rows.reduce((s,r)=> s + (Number(r.horas)||0),0);
+  const lucroHora = totalHoras>0 ? lucro/totalHoras : 0;
+  document.getElementById("summary").innerHTML = `
+    <div class="row"><div class="col"><strong>Ganhos totais:</strong> R$ ${totalGanhos.toFixed(2)}</div>
+    <div class="col"><strong>Despesas totais:</strong> R$ ${totalDesp.toFixed(2)}</div></div>
+    <div class="row"><div class="col"><strong>Lucro total:</strong> R$ ${lucro.toFixed(2)}</div>
+    <div class="col"><strong>Total KM:</strong> ${totalKm.toFixed(1)} km</div></div>
+    <div class="row"><div class="col"><strong>Custo médio/km:</strong> R$ ${custoKm.toFixed(3)}</div>
+    <div class="col"><strong>Lucro médio/h:</strong> R$ ${lucroHora.toFixed(2)}</div></div>
+  `;
+}
+
+function attachDelete(){
+  document.querySelectorAll(".del").forEach(b=>b.onclick=function(){
+    const i = Number(this.dataset.i);
+    const arr = getRecords(); arr.splice(i,1); saveRecords(arr);
+  });
+}
+
+document.getElementById("btnAdd").onclick = function(){
+  const rec = {
+    date: document.getElementById("inpDate").value || new Date().toISOString().slice(0,10),
+    km: document.getElementById("inpKm").value || 0,
+    horas: document.getElementById("inpHours").value || 0,
+    ganhos: document.getElementById("inpGain").value || 0,
+    combustivel: document.getElementById("inpFuel").value || 0,
+    alimentacao: document.getElementById("inpFood").value || 0,
+    aluguel: document.getElementById("inpRent").value || 0,
+    manutencao: document.getElementById("inpMaint").value || 0
+  };
+  const arr = getRecords(); arr.push(rec); saveRecords(arr);
+  // limpa campos
+  document.getElementById("inpKm").value = ""; document.getElementById("inpHours").value = ""; document.getElementById("inpGain").value = "";
+  document.getElementById("inpFuel").value = ""; document.getElementById("inpFood").value = ""; document.getElementById("inpRent").value = ""; document.getElementById("inpMaint").value = "";
+}
+
+document.getElementById("btnExport").onclick = function(){
+  const rows = getRecords();
+  if(rows.length===0){ alert("Sem registros para exportar."); return; }
+  const headers = ["Data","KM Rodados","Horas Online","Ganhos Brutos","Combustível","Alimentação","Aluguel/Prestação","Manutenção/Desgaste"];
+  let csv = headers.join(",") + "\\n";
+  rows.forEach(r=>{
+    csv += [r.date,r.km,r.horas,r.ganhos,r.combustivel,r.alimentacao,r.aluguel,r.manutencao].join(",") + "\\n";
+  });
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a"); a.href = url; a.download = "motorista_export.csv"; a.click();
+}
+
+document.getElementById("btnImport").onclick = function(){ document.getElementById("fileInput").click(); }
+document.getElementById("fileInput").onchange = function(e){
+  const f = e.target.files[0]; if(!f) return;
+  const reader = new FileReader();
+  reader.onload = function(ev){
+    const text = ev.target.result;
+    const lines = text.split(/\\r?\\n/).filter(l=>l.trim());
+    if(lines.length<2){ alert("Arquivo CSV vazio ou formato inválido."); return; }
+    const headers = lines[0].split(",").map(h=>h.trim().toLowerCase());
+    const out = [];
+    for(let i=1;i<lines.length;i++){
+      const cols = lines[i].split(",");
+      if(cols.length<8) continue;
+      out.push({
+        date: cols[0],
+        km: parseFloat(cols[1])||0,
+        horas: parseFloat(cols[2])||0,
+        ganhos: parseFloat(cols[3])||0,
+        combustivel: parseFloat(cols[4])||0,
+        alimentacao: parseFloat(cols[5])||0,
+        aluguel: parseFloat(cols[6])||0,
+        manutencao: parseFloat(cols[7])||0
+      });
+    }
+    if(out.length>0){ saveRecords(out); alert("Importado " + out.length + " registros."); } else { alert("Nenhum registro válido encontrado."); }
+  };
+  reader.readAsText(f,"UTF-8");
+}
+
+document.getElementById("btnClear").onclick = function(){
+  if(confirm("Apagar TODOS os registros locais?")){ localStorage.removeItem(STORAGE_KEY); render(); }
+}
+
+// initial render
+render();
+
+// install service worker for PWA offline caching
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('sw.js').catch(err=>console.log("SW error",err));
+}
+</script>
+</body>
+</html>
